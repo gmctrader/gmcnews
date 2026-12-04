@@ -40,6 +40,10 @@ countdown updates locally. Opening the desk loads the calendar once; the DXY
 and pair market scan starts only after the trader presses **Scan markets** or
 **Rescan pairs**.
 
+History cards with a saved call also offer **Rescan with latest AI**. That
+on-demand retrospective is saved separately as `latest_review`; it cannot
+replace the original pre-release bias or the verified outcome used for scoring.
+
 ## What's in here
 
 ```

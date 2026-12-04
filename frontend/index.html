@@ -360,6 +360,9 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid rgba(
 .liq-read>span{padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,.025);font-size:11px;color:var(--dim)}
 .liq-read b{display:block;margin-top:4px;color:var(--tx);font:600 12px var(--mono)}
 .research-note{border-left:2px solid var(--accent);padding-left:12px}
+.latest-review{margin-top:14px;border-color:rgba(214,237,114,.28)}
+.latest-review>summary{color:var(--accent)}
+.event-actions .muted-copy{align-self:center}
 @media(max-width:560px){.liq-read{grid-template-columns:1fr}.toolbar-row{align-items:flex-start}.toolbar-row>div{width:100%}.toolbar-row .small-btn{flex:1}.head-actions{width:100%;justify-content:space-between}}
 </style>
 </head>
@@ -520,6 +523,7 @@ function mergeShared(all,arch,s){
     if(loc.researched_at!==s.researched_at||loc.usd_bias!==s.usd_bias){const keepOutcome=actualValid(loc)&&!sharedOutcomeOk(s)?Object.fromEntries(OUTCOME_KEYS.filter(k=>loc[k]!==undefined).map(k=>[k,loc[k]])):{};const rec={...s};delete rec.archive;Object.assign(rec,keepOutcome,{actual_attempts:loc.actual_attempts,actual_last_attempt:loc.actual_last_attempt});rec.pair_directions=derivePairDirections(rec.usd_bias,liveSignals,rec.event);rec.pairs_scanned_at=loc.pairs_scanned_at||new Date().toISOString();all[id]=rec;changed=true}
     else if(sharedOutcomeOk(s)&&(!actualValid(loc)||String(s.actual_researched_at||'')>String(loc.actual_researched_at||''))){OUTCOME_KEYS.forEach(k=>{if(s[k]!==undefined)loc[k]=s[k]});changed=true}
   }
+  const oldReview=all[id]?.latest_review,newReview=s.latest_review;if(newReview&&String(newReview.researched_at||'')>String(oldReview?.researched_at||'')){all[id].latest_review=newReview;changed=true}
   if(s.archive&&!arch[id]){arch[id]=s.archive;changed=true}
   return changed}
 async function pullShared(force){
@@ -702,7 +706,27 @@ function drawHistory(e){const r=records()[e.id],a=archived()[e.id]||r?.archive,s
     return'<div><b>'+safeText(p.symbol)+'</b><span>'+(want?badge(cap(want),leanClass(want)):'—')+'</span><span>'+(got?badge(cap(got),leanClass(got))+' <small class="tag">'+refTag+'</small>':'—')+'</span>'+hit+'</div>'}).join('');
   return'<article class="event-card">'+evHead(e,badge(v==='retro'?'Retrospective':v,v))+'<div class="vs"><section class="side ai"><h4>AI predicted</h4>'+left+'</section><div class="vs-mid">VS</div><section class="side real"><h4>What happened</h4>'+dataBlk+mktBlk+'</section></div>'
   +(rows?'<div class="cmp"><div class="h"><span>Pair</span><span>AI called</span><span>Happened</span><span></span></div>'+rows+'</div>':'')
-  +'<details class="more"><summary>Full AI brief and sources</summary>'+briefHTML(r)+'</details></article>'}
+  +'<details class="more"><summary>Full original brief and sources</summary>'+briefHTML(r)+'</details>'
+  +'<div class="event-actions"><button class="small-btn primary" data-history-rescan="'+safeText(e.id)+'" onclick="rescanHistoricalNews(\''+safeText(e.id)+'\')">Rescan with latest AI</button><span class="muted-copy">Saves a separate review; the original call and score stay fixed.</span></div>'
+  +latestReviewHTML(r)+'</article>'}
+function latestReviewHTML(r){const v=r.latest_review;if(!v)return'';const pairs=(v.pair_directions||[]).map(p=>'<div class="pr"><b>'+safeText(p.symbol)+'</b>'+badge(cap(p.macro||'neutral'),leanClass(p.macro))+'<span>'+safeText(p.conclusion||'Unconfirmed')+'<small>'+safeText(p.note||'')+'</small><small>Structure: '+safeText(cap(p.structure||'unclear'))+' · Liquidity: '+safeText((p.liquidity?.status||'unclear').replaceAll('_',' '))+'</small></span></div>').join('');return'<details class="more latest-review"><summary>Latest AI review · '+safeText(localDate(v.researched_at))+' · separate from original score</summary>'+briefHTML(v)+'<div class="blk"><h4>Current pair structure</h4>'+(pairs?'<div class="pairs">'+pairs+'</div>':'<p class="muted-copy">No pair structure was returned with this review.</p>')+'</div></details>'}
+async function rescanHistoricalNews(id){
+  const rec=records()[id],e=getEvent(id)||rec?.event;if(!rec||!e)return;
+  if(!hasAiKeys()){toast('Add your Groq and Tavily keys in Settings before researching.');return}
+  if(autoResearchBusy)return;if(!takeAiSlot()){toast('Daily AI cap reached ('+AI_DAILY_LIMIT+'). Try again tomorrow.');return}
+  autoResearchBusy=true;const buttons=[...document.querySelectorAll('[data-history-rescan]')].filter(b=>b.dataset.historyRescan===id);buttons.forEach(b=>{b.disabled=true;b.textContent='Researching…'});
+  try{
+    const snap=await api('/api/dxy/snapshot').catch(()=>({available:false})),signals=(await api('/api/signals?symbols='+encodeURIComponent(getWatchlist().join(','))).catch(()=>({signals:[]}))).signals||[];
+    const day=releaseDayTag(e),today=new Date().toISOString().slice(0,10),queries=[e.label+' '+day+' official result actual vs consensus',e.label+' '+day+' revisions and market expectations','latest USD DXY Fed rates yields central banks geopolitical energy trade developments '+today];
+    const result=await aiResearch({prompt:researchPrompt(e,snap,signals,'on-demand historical rescan'),queries,format:'json',maxTokens:1900,temperature:.2,timeRange:'year'});
+    const d=result.data||{},sources=(result.sources||[]).filter((x,i,a)=>x?.url&&a.findIndex(y=>y.url===x.url)===i).slice(0,8);if(!sources.length)throw new Error('No sourced research was returned.');
+    const bias=String(fmt(d.usd_bias)).toLowerCase(),review={summary:fmt(d.summary)||'Research completed without a summary.',usd_bias:['bullish','bearish','neutral'].includes(bias)?bias:'neutral',confidence:String(fmt(d.confidence)||'low').toLowerCase(),consensus:fmt(d.consensus)||'Not verified',previous:fmt(d.previous)||'Not verified',context:fmt(d.context),cases:normCases(d.cases),factors:normFactors(d.factors),invalidation:fmt(d.invalidation),sources,pre:snap?.available?snap:null,researched_at:new Date().toISOString(),lead_label:'Latest AI review · historical and on demand',actual_vs_consensus:fmt(d.actual_vs_consensus)};
+    review.pair_directions=derivePairDirections(review.usd_bias,signals,e);review.market_data=signals.map(s=>({symbol:s.symbol,...s.market_data}));
+    const all=records();if(!all[id])throw new Error('This history record is no longer available.');all[id].latest_review=review;if(!putJson(scopedKey(RESEARCH_STORE),all))throw new Error('Could not save the review in this browser.');
+    await saveCloudRecord(id,all[id]);toast('Latest AI review saved separately. The original decision and score were preserved.');await loadHistory();
+  }catch(error){toast('Historical rescan failed: '+error.message)}
+  finally{autoResearchBusy=false;buttons.forEach(b=>{b.disabled=false;b.textContent='Rescan with latest AI'})}
+}
 async function loadHistory(){const box=$('history-content');pullShared();
   try{const d=await api('/api/news/recent?within_days=90'),past=d.events||[],L=records(),A=archived(),ids=new Set(past.map(e=>e.id));
     Object.keys(L).forEach(id=>{if(!ids.has(id)&&L[id].event&&Date.now()-Date.parse(L[id].event.utc)<=90*864e5)past.push(L[id].event)});

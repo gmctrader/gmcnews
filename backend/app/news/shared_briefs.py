@@ -84,6 +84,10 @@ def has_valid_outcome(rec: dict) -> bool:
 
 def _clean(payload: dict) -> dict:
     rec = {k: v for k, v in payload.items() if k not in LOCAL_ONLY}
+    review = rec.get("latest_review")
+    if isinstance(review, dict):
+        # Keep the AI review shareable while leaving per-device pair scans local.
+        rec["latest_review"] = {k: v for k, v in review.items() if k not in LOCAL_ONLY}
     if not has_valid_outcome(rec):
         for key in OUTCOME_KEYS:
             rec.pop(key, None)
@@ -121,10 +125,16 @@ def validate_prediction(event_id: str, payload: dict) -> dict:
 
 
 def merge(existing: Optional[dict], incoming: dict) -> dict:
-    """First valid prediction wins; outcome and archive may be added later."""
+    """Keep the first prediction fixed; append newer reviews and outcomes separately."""
     if existing is None:
         return incoming
     out = dict(existing)  # the saved prediction is immutable
+    review = incoming.get("latest_review")
+    old_review = existing.get("latest_review")
+    if isinstance(review, dict) and str(review.get("researched_at", "")) > str((old_review or {}).get("researched_at", "")):
+        # A fresh historical review is useful context, but never replaces the
+        # original pre-release lean or any field used to score that call.
+        out["latest_review"] = review
     if has_valid_outcome(incoming):
         newer = str(incoming.get("actual_researched_at", "")) > str(existing.get("actual_researched_at", ""))
         if not has_valid_outcome(existing) or newer:
