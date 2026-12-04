@@ -22,7 +22,7 @@ from typing import Optional
 
 from .market_structure import (
     current_bias, structure_events, find_fair_value_gaps, find_liquidity_sweep,
-    find_swings,
+    find_swings, liquidity_context,
 )
 from .fundamental import DXYBias, fundamental_alignment, FundamentalAlignment
 from .risk import build_trade_levels, TradeLevels
@@ -72,6 +72,7 @@ class Signal:
     reasons: list[str] = field(default_factory=list)
     veto: bool = False
     levels: Optional[TradeLevels] = None
+    liquidity: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
@@ -84,6 +85,7 @@ class Signal:
             "has_liquidity_sweep": self.has_liquidity_sweep,
             "has_choch": self.has_choch,
             "has_fvg": self.has_fvg,
+            "liquidity": self.liquidity,
             "fundamental": self.fundamental.to_dict(),
             "news_note": self.news_note,
             "reasons": self.reasons,
@@ -137,6 +139,7 @@ def build_signal(symbol: str, candles: dict, dxy: DXYBias,
         reasons.append(f"{len(unfilled_matching)} unfilled FVG(s) to react from.")
 
     sweep = find_liquidity_sweep(mtf_df)
+    liquidity = liquidity_context(mtf_df)
     has_sweep = bool(sweep and sweep.direction == direction)
     if has_sweep:
         score += _POINTS["liquidity_sweep"]
@@ -180,5 +183,5 @@ def build_signal(symbol: str, candles: dict, dxy: DXYBias,
         htf_bias=htf_bias, mtf_bias=mtf_bias,
         has_liquidity_sweep=has_sweep, has_choch=has_choch, has_fvg=has_fvg,
         fundamental=align, news_note=news_note, reasons=reasons, veto=veto,
-        levels=levels,
+        levels=levels, liquidity=liquidity,
     )

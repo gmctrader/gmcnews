@@ -25,6 +25,21 @@ A trading desk that combines three angles on every symbol:
 `confluence.py` (new) combines all three into one 0–100 score per symbol,
 with a plain-language "why" for every point awarded.
 
+The research desk now asks for balanced bull/base/bear cases before choosing
+a USD lean, and prompts the analyst to account for rates, yields, central-bank
+context and sourced global developments. DXY bias and each pair's live structure
+are shown separately so a macro lean does not force every pair in the same
+direction. Pair scans report nearby swing highs/lows and whether the recent
+candles match the engine's sweep rule. These are OHLC based liquidity proxies,
+not a view into broker order books or proof of institutional activity.
+
+AI briefs, pair rescans and post-release outcome checks are user-triggered. The
+desk does not automatically research an event near release or repeatedly rescan
+pairs in the background. Calendar refresh is also a manual action; the release
+countdown updates locally. Opening the desk loads the calendar once; the DXY
+and pair market scan starts only after the trader presses **Scan markets** or
+**Rescan pairs**.
+
 ## What's in here
 
 ```

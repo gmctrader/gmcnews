@@ -224,3 +224,33 @@ def find_liquidity_sweep(df, lookback: int = 3, recent_candles: int = 5) -> Opti
                 return LiquiditySweep(direction="bullish", swept_price=level,
                                        index=len(df) - recent_candles + i)
     return None
+
+
+def liquidity_context(df, lookback: int = 3, recent_candles: int = 5) -> dict:
+    """Describe nearby swing liquidity and whether a recent sweep is visible.
+
+    This is deliberately a price-structure observation, not a claim about
+    actual resting orders or institutional intent. Swings are proxy levels.
+    """
+    if df is None or len(df) < lookback * 2 + 3:
+        return {"status": "unclear", "note": "Not enough candles to map swing liquidity.", "buy_side": None, "sell_side": None, "sweep": None}
+
+    swings = find_swings(df, lookback=lookback)
+    highs = [s for s in swings if s.kind == "high"]
+    lows = [s for s in swings if s.kind == "low"]
+    sweep = find_liquidity_sweep(df, lookback=lookback, recent_candles=recent_candles)
+    buy_side = {"level": round(highs[-1].price, 6), "time": str(highs[-1].time) if highs[-1].time is not None else None, "status": "swept" if sweep and sweep.swept_price == highs[-1].price and sweep.direction == "bearish" else "resting"} if highs else None
+    sell_side = {"level": round(lows[-1].price, 6), "time": str(lows[-1].time) if lows[-1].time is not None else None, "status": "swept" if sweep and sweep.swept_price == lows[-1].price and sweep.direction == "bullish" else "resting"} if lows else None
+    if sweep:
+        state = "sweep_detected"
+        note = f"Recent {('buy-side' if sweep.direction == 'bearish' else 'sell-side')} swing liquidity sweep detected; price closed back through the level."
+        sweep_data = {"direction": sweep.direction, "level": round(sweep.swept_price, 6), "index": sweep.index}
+    elif buy_side or sell_side:
+        state = "no_recent_sweep"
+        note = "No qualifying sweep in the recent candle window; mapped swing levels remain unconfirmed liquidity proxies."
+        sweep_data = None
+    else:
+        state = "unclear"
+        note = "No reliable swing levels available for a liquidity read."
+        sweep_data = None
+    return {"status": state, "note": note, "buy_side": buy_side, "sell_side": sell_side, "sweep": sweep_data}
